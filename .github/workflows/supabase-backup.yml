@@ -1,0 +1,54 @@
+name: Supabase Daily Backup
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Setup backup folder
+        run: |
+          mkdir -p backups
+          BACKUP_DATE=$(date +"%Y-%m-%d_%H-%M-%S")
+          echo "BACKUP_DATE=$BACKUP_DATE" >> $GITHUB_ENV
+
+      - name: Backup Tables
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          TABLES="users Hatmeler appVersion atapaylasim biyografi gunlukDers gunlukVirdler ihvanpaylasim kelamiKibar oneri takvim yeniDers"
+          
+          for TABLE in $TABLES; do
+            echo "📦 $TABLE yedekleniyor..."
+            curl -s -X GET "$SUPABASE_URL/rest/v1/$TABLE?select=*" -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" -o "backups/${TABLE}.json"
+            echo "✅ $TABLE tamam"
+          done
+
+      - name: Compress backup
+        run: |
+          tar -czf backup_${{ env.BACKUP_DATE }}.tar.gz backups/
+
+      - name: Upload to GitHub Releases
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: backup-${{ env.BACKUP_DATE }}
+          name: 💾 Backup ${{ env.BACKUP_DATE }}
+          files: backup_${{ env.BACKUP_DATE }}.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean old backups
+        uses: dev-drprasad/delete-older-releases@v0.3.2
+        with:
+          keep_latest: 30
+          delete_tags: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
